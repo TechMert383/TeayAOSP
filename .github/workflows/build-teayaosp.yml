@@ -1,0 +1,59 @@
+name: Build TeayAOSP (a03s BgN)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_img_url:
+        description: 'Taban imaj URL (.img veya .img.xz)'
+        required: true
+      build_tag:
+        description: 'Release etiketi (ör. teay-a03s-bgn-1)'
+        required: true
+        default: 'teay-a03s-bgn-1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - name: Repo dosyalarını çek
+        uses: actions/checkout@v4
+
+      - name: Gerekli araçları kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xz-utils e2fsprogs unzip curl file
+
+      - name: Taban imajı indir ve aç
+        run: |
+          mkdir -p work
+          curl -fL "${{ github.event.inputs.base_img_url }}" -o work/base_input
+          if file work/base_input | grep -qi "XZ compressed"; then
+            mv work/base_input work/base.img.xz
+            xz -d -T0 work/base.img.xz
+          else
+            mv work/base_input work/base.img
+          fi
+          ls -lh work/base.img
+
+      - name: TeayAOSP yamalarını uygula
+        run: |
+          chmod +x scripts/patch_gsi.sh
+          sudo ./scripts/patch_gsi.sh work/base.img "teay-project-OFFICIAL-a03s-BgN"
+
+      - name: Resmi isimle sıkıştır
+        run: |
+          OUT_IMG="teay-project-OFFICIAL-a03s-BgN-with-vendor-product-system.img"
+          mv work/base.img "$OUT_IMG"
+          xz -T0 -9 "$OUT_IMG"
+          ls -lh "${OUT_IMG}.xz"
+
+      - name: GitHub Release yükle
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ github.event.inputs.build_tag }}"
+          name: "teay-project OFFICIAL a03s BgN (${{ github.event.inputs.build_tag }})"
+          files: teay-project-OFFICIAL-a03s-BgN-with-vendor-product-system.img.xz
