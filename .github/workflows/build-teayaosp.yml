@@ -27,6 +27,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xz-utils e2fsprogs unzip curl file
 
+      - name: Kök dizindeki görselleri assets yoluna hizala
+        run: |
+          mkdir -p assets
+          [ -f TeayOS.png ] && [ ! -f assets/TeayOS.png ] && cp -f TeayOS.png assets/TeayOS.png
+          [ -f wallpaper.png ] && [ ! -f assets/wallpaper.png ] && cp -f wallpaper.png assets/wallpaper.png
+          ls -la assets || true
+
       - name: Taban imajı indir ve aç
         run: |
           mkdir -p work
