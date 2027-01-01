@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       base_img_url:
-        description: 'Doğrudan indirme URL (.img, .img.xz, .zip veya .7z)'
+        description: 'Doğrudan indirme URL (.img, .img.xz, .zip veya .7z) veya GitHub Release URL'
         required: true
         default: 'https://sourceforge.net/projects/misterztr-gsi/files/LineageOS/Android%2015/LineageOS-22.2-20251010-GAPPS-EXT4-GSI.7z/download'
       build_tag:
@@ -36,53 +36,65 @@ jobs:
           ls -la assets || true
 
       - name: Taban imajı indir ve aç
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           mkdir -p work work/extracted
           URL="${{ inputs.base_img_url }}"
 
-          URLS=("$URL")
-          if echo "$URL" | grep -qE 'sourceforge\.net/projects/.*/files/.*/download'; then
-            PROJ=$(echo "$URL" | sed -E 's|.*/projects/([^/]+)/.*|\1|')
-            REST=$(echo "$URL" | sed -E 's|.*/files/(.+)/download|\1|')
-            URLS+=(
-              "https://downloads.sourceforge.net/project/${PROJ}/${REST}?use_mirror=autoselect"
-              "https://versaweb.dl.sourceforge.net/project/${PROJ}/${REST}"
-              "https://deac-ams.dl.sourceforge.net/project/${PROJ}/${REST}"
-              "https://master.dl.sourceforge.net/project/${PROJ}/${REST}"
-            )
-          fi
-
-          OK=0
-          for U in "${URLS[@]}"; do
-            echo "Deneniyor: $U"
-            rm -f work/base_input
-            if curl -fSL --retry 2 --retry-delay 2 \
-              -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" \
-              -e "https://sourceforge.net/" \
-              -H "Accept: */*" \
-              "$U" -o work/base_input; then
-              SIZE=$(stat -c%s work/base_input 2>/dev/null || echo 0)
-              TYPE_OUT=$(file -b work/base_input)
-              echo "Boyut: ${SIZE} | Tip: ${TYPE_OUT}"
-              if [ "$SIZE" -gt 1048576 ] && ! echo "$TYPE_OUT" | grep -qiE "HTML|XML|ASCII text|UTF-8"; then
-                OK=1
-                break
-              fi
-            else
-              echo "Bu URL 403/hata döndürdü, sıradakine geçiliyor..."
+          if echo "$URL" | grep -qE 'github\.com/.*/releases/download/'; then
+            REPO_SLUG=$(echo "$URL" | sed -E 's|https?://github\.com/([^/]+/[^/]+)/releases/download/.*|\1|')
+            TAG_NAME=$(echo "$URL" | sed -E 's|.*/releases/download/([^/]+)/.*|\1|')
+            ASSET_NAME=$(echo "$URL" | sed -E 's|.*/releases/download/[^/]+/([^/?#]+).*|\1|')
+            gh release download "$TAG_NAME" -R "$REPO_SLUG" -p "$ASSET_NAME" -D work --clobber
+            mv "work/$ASSET_NAME" work/base_input
+          else
+            URLS=("$URL")
+            if echo "$URL" | grep -qE 'sourceforge\.net/projects/.*/files/.*/download'; then
+              PROJ=$(echo "$URL" | sed -E 's|.*/projects/([^/]+)/.*|\1|')
+              REST=$(echo "$URL" | sed -E 's|.*/files/(.+)/download|\1|')
+              URLS+=(
+                "https://downloads.sourceforge.net/project/${PROJ}/${REST}?use_mirror=autoselect"
+                "https://deac-ams.dl.sourceforge.net/project/${PROJ}/${REST}"
+                "https://master.dl.sourceforge.net/project/${PROJ}/${REST}"
+              )
             fi
-          done
 
-          if [ "$OK" -ne 1 ]; then
-            echo "HATA: Tüm aynalar 403 veya geçersiz yanıt verdi."
-            exit 1
+            OK=0
+            for U in "${URLS[@]}"; do
+              echo "Deneniyor: $U"
+              rm -f work/base_input
+              if curl -fSL --retry 2 --retry-delay 2 \
+                -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" \
+                -e "https://sourceforge.net/" \
+                -H "Accept: */*" \
+                "$U" -o work/base_input; then
+                SIZE=$(stat -c%s work/base_input 2>/dev/null || echo 0)
+                TYPE_OUT=$(file -b work/base_input)
+                echo "Boyut: ${SIZE} | Tip: ${TYPE_OUT}"
+                if [ "$SIZE" -gt 1048576 ] && ! echo "$TYPE_OUT" | grep -qiE "HTML|XML|ASCII text|UTF-8"; then
+                  OK=1
+                  break
+                fi
+              else
+                echo "Bu URL hata döndürdü, sıradakine geçiliyor..."
+              fi
+            done
+
+            if [ "$OK" -ne 1 ]; then
+              echo "HATA: Taban imaj indirilemedi. Dosyayı GitHub Release asset olarak yükleyip URL'sini ver."
+              exit 1
+            fi
           fi
 
           TYPE_OUT=$(file -b work/base_input)
+          echo "Tip: $TYPE_OUT"
+
           if echo "$TYPE_OUT" | grep -qi "7-zip"; then
             7z x -y -owork/extracted work/base_input
             IMG_FOUND=$(find work/extracted -type f \( -name "*.img" -o -name "*.raw" \) | head -n 1)
-            [ -n "$IMG_FOUND" ] || { echo "Arşiv içinde .img bulunamadı"; exit 1; }
+            [ -n "$IMG_FOUND" ] || { echo "7z içinde .img bulunamadı"; exit 1; }
             mv "$IMG_FOUND" work/base.img
           elif echo "$TYPE_OUT" | grep -qi "XZ compressed"; then
             mv work/base_input work/base.img.xz
