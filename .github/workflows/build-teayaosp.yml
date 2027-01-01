@@ -115,11 +115,12 @@ jobs:
           chmod +x .github/workflows/scripts/patch_gsi.sh
           sudo .github/workflows/scripts/patch_gsi.sh work/base.img "teay-project-OFFICIAL-a03s-BgN"
           
-      - name: Resmi isimle sıkıştır
+     - name: Resmi isimle sıkıştır
         run: |
+          set -euo pipefail
           OUT_IMG="teay-project-OFFICIAL-a03s-BgN-with-vendor-product-system.img"
           mv work/base.img "$OUT_IMG"
-          xz -T0 -9 "$OUT_IMG"
+          XZ_OPT="-T2 -6 --memlimit-compress=50%" xz -v "$OUT_IMG"
           ls -lh "${OUT_IMG}.xz"
 
       - name: GitHub Release yükle
