@@ -6,7 +6,7 @@ on:
       base_img_url:
         description: 'Doğrudan indirme URL (.img, .img.xz, .zip veya .7z) veya GitHub Release URL'
         required: true
-        default: 'https://sourceforge.net/projects/misterztr-gsi/files/LineageOS/Android%2015/LineageOS-22.2-20251010-GAPPS-EXT4-GSI.7z/download'
+        default: 'https://github.com/TechMert383/TeayAOSP/releases/download/as/LineageOS-22.2-20260105-GAPPS-EXT4-GSI.7z'
       build_tag:
         description: 'Release etiketi (ör. teay-a03s-bgn-1)'
         required: true
@@ -25,11 +25,13 @@ jobs:
 
       - name: Gerekli araçları kur
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xz-utils p7zip-full e2fsprogs unzip curl file
+          sudo apt-get install -y xz-utils p7zip-full e2fsprogs unzip curl file gh
 
       - name: Kök dizindeki görselleri assets yoluna hizala
         run: |
+          set -euo pipefail
           mkdir -p assets
           [ -f TeayOS.png ] && [ ! -f assets/TeayOS.png ] && cp -f TeayOS.png assets/TeayOS.png
           [ -f wallpaper.png ] && [ ! -f assets/wallpaper.png ] && cp -f wallpaper.png assets/wallpaper.png
@@ -50,42 +52,9 @@ jobs:
             gh release download "$TAG_NAME" -R "$REPO_SLUG" -p "$ASSET_NAME" -D work --clobber
             mv "work/$ASSET_NAME" work/base_input
           else
-            URLS=("$URL")
-            if echo "$URL" | grep -qE 'sourceforge\.net/projects/.*/files/.*/download'; then
-              PROJ=$(echo "$URL" | sed -E 's|.*/projects/([^/]+)/.*|\1|')
-              REST=$(echo "$URL" | sed -E 's|.*/files/(.+)/download|\1|')
-              URLS+=(
-                "https://downloads.sourceforge.net/project/${PROJ}/${REST}?use_mirror=autoselect"
-                "https://deac-ams.dl.sourceforge.net/project/${PROJ}/${REST}"
-                "https://master.dl.sourceforge.net/project/${PROJ}/${REST}"
-              )
-            fi
-
-            OK=0
-            for U in "${URLS[@]}"; do
-              echo "Deneniyor: $U"
-              rm -f work/base_input
-              if curl -fSL --retry 2 --retry-delay 2 \
-                -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" \
-                -e "https://sourceforge.net/" \
-                -H "Accept: */*" \
-                "$U" -o work/base_input; then
-                SIZE=$(stat -c%s work/base_input 2>/dev/null || echo 0)
-                TYPE_OUT=$(file -b work/base_input)
-                echo "Boyut: ${SIZE} | Tip: ${TYPE_OUT}"
-                if [ "$SIZE" -gt 1048576 ] && ! echo "$TYPE_OUT" | grep -qiE "HTML|XML|ASCII text|UTF-8"; then
-                  OK=1
-                  break
-                fi
-              else
-                echo "Bu URL hata döndürdü, sıradakine geçiliyor..."
-              fi
-            done
-
-            if [ "$OK" -ne 1 ]; then
-              echo "HATA: Taban imaj indirilemedi. Dosyayı GitHub Release asset olarak yükleyip URL'sini ver."
-              exit 1
-            fi
+            curl -fSL --retry 2 --retry-delay 2 \
+              -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" \
+              "$URL" -o work/base_input
           fi
 
           TYPE_OUT=$(file -b work/base_input)
@@ -109,13 +78,17 @@ jobs:
           fi
 
           ls -lh work/base.img
-          
+
       - name: TeayAOSP yamalarını uygula
         run: |
-          chmod +x .github/workflows/scripts/patch_gsi.sh
-          sudo .github/workflows/scripts/patch_gsi.sh work/base.img "teay-project-OFFICIAL-a03s-BgN"
-          
-     - name: Resmi isimle sıkıştır
+          set -euo pipefail
+          PATCH_SCRIPT=".github/workflows/scripts/patch_gsi.sh"
+          [ -f "$PATCH_SCRIPT" ] || PATCH_SCRIPT=$(find . -maxdepth 4 -type f -name "patch_gsi.sh" | head -n 1)
+          [ -n "$PATCH_SCRIPT" ] || { echo "patch_gsi.sh bulunamadı"; exit 1; }
+          chmod +x "$PATCH_SCRIPT"
+          sudo "$PATCH_SCRIPT" work/base.img "teay-project-OFFICIAL-a03s-BgN"
+
+      - name: Resmi isimle sıkıştır
         run: |
           set -euo pipefail
           OUT_IMG="teay-project-OFFICIAL-a03s-BgN-with-vendor-product-system.img"
