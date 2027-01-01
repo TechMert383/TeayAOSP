@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       base_img_url:
-        description: 'Taban imaj URL (.img veya .img.xz)'
+        description: 'Taban imaj URL (.img, .img.xz veya .7z)'
         required: true
       build_tag:
         description: 'Release etiketi (ör. teay-a03s-bgn-1)'
@@ -25,7 +25,7 @@ jobs:
       - name: Gerekli araçları kur
         run: |
           sudo apt-get update
-          sudo apt-get install -y xz-utils e2fsprogs unzip curl file
+          sudo apt-get install -y xz-utils p7zip-full e2fsprogs unzip curl file
 
       - name: Kök dizindeki görselleri assets yoluna hizala
         run: |
@@ -36,14 +36,28 @@ jobs:
 
       - name: Taban imajı indir ve aç
         run: |
-          mkdir -p work
-          curl -fL "${{ github.event.inputs.base_img_url }}" -o work/base_input
-          if file work/base_input | grep -qi "XZ compressed"; then
+          mkdir -p work work/extracted
+          curl -fL -A "Mozilla/5.0" "${{ github.event.inputs.base_img_url }}" -o work/base_input
+          TYPE_OUT=$(file -b work/base_input)
+          echo "Detected type: $TYPE_OUT"
+
+          if echo "$TYPE_OUT" | grep -qi "7-zip"; then
+            7z x -y -owork/extracted work/base_input
+            IMG_FOUND=$(find work/extracted -type f -name "*.img" | head -n 1)
+            [ -n "$IMG_FOUND" ] || { echo "Arşiv içinde .img bulunamadı"; exit 1; }
+            mv "$IMG_FOUND" work/base.img
+          elif echo "$TYPE_OUT" | grep -qi "XZ compressed"; then
             mv work/base_input work/base.img.xz
             xz -d -T0 work/base.img.xz
+          elif echo "$TYPE_OUT" | grep -qi "Zip archive"; then
+            unzip -o work/base_input -d work/extracted
+            IMG_FOUND=$(find work/extracted -type f -name "*.img" | head -n 1)
+            [ -n "$IMG_FOUND" ] || { echo "ZIP içinde .img bulunamadı"; exit 1; }
+            mv "$IMG_FOUND" work/base.img
           else
             mv work/base_input work/base.img
           fi
+
           ls -lh work/base.img
 
       - name: TeayAOSP yamalarını uygula
