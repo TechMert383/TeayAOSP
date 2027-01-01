@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       base_img_url:
-        description: 'Taban imaj URL (.img, .img.xz, .zip veya .7z)'
+        description: 'Doğrudan indirme URL (.img, .img.xz, .zip veya .7z)'
         required: true
       build_tag:
         description: 'Release etiketi (ör. teay-a03s-bgn-1)'
@@ -30,12 +30,8 @@ jobs:
       - name: Kök dizindeki görselleri assets yoluna hizala
         run: |
           mkdir -p assets
-          if [ -f TeayOS.png ] && [ ! -f assets/TeayOS.png ]; then
-            cp -f TeayOS.png assets/TeayOS.png
-          fi
-          if [ -f wallpaper.png ] && [ ! -f assets/wallpaper.png ]; then
-            cp -f wallpaper.png assets/wallpaper.png
-          fi
+          [ -f TeayOS.png ] && [ ! -f assets/TeayOS.png ] && cp -f TeayOS.png assets/TeayOS.png
+          [ -f wallpaper.png ] && [ ! -f assets/wallpaper.png ] && cp -f wallpaper.png assets/wallpaper.png
           ls -la assets || true
 
       - name: Taban imajı indir ve aç
@@ -43,46 +39,24 @@ jobs:
           mkdir -p work work/extracted
           URL="${{ inputs.base_img_url }}"
 
-          if echo "$URL" | grep -qE "sourceforge\.net/projects/.*/files/.*/download"; then
-            PROJ=$(echo "$URL" | sed -n 's|.*/projects/\([^/]*\)/.*|\1|p')
-            FILE_PATH=$(echo "$URL" | sed -n 's|.*/files/\(.*\)/download|\1|p')
-            CANDIDATES=(
-              "$URL"
-              "https://downloads.sourceforge.net/project/${PROJ}/${FILE_PATH}?use_mirror=autoselect"
-              "https://master.dl.sourceforge.net/project/${PROJ}/${FILE_PATH}?viasf=1"
-            )
-          else
-            CANDIDATES=("$URL")
-          fi
+          curl -fSL --retry 3 --retry-delay 3 \
+            -H "Accept: application/octet-stream,*/*" \
+            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" \
+            "$URL" -o work/base_input
 
-          OK=0
-          TYPE_OUT=""
-          for U in "${CANDIDATES[@]}"; do
-            echo "Deneniyor: $U"
-            rm -f work/base_input
-            if curl -fSL --retry 3 --retry-delay 2 \
-              -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36" \
-              -e "https://sourceforge.net/" \
-              "$U" -o work/base_input; then
-              SIZE=$(stat -c%s work/base_input 2>/dev/null || echo 0)
-              TYPE_OUT=$(file -b work/base_input)
-              echo "Boyut: ${SIZE} bayt | Tip: ${TYPE_OUT}"
-              if [ "$SIZE" -gt 1048576 ] && ! echo "$TYPE_OUT" | grep -qiE "HTML|XML|ASCII text|UTF-8 Unicode text"; then
-                OK=1
-                break
-              fi
-            fi
-          done
+          SIZE=$(stat -c%s work/base_input 2>/dev/null || echo 0)
+          TYPE_OUT=$(file -b work/base_input)
+          echo "Boyut: ${SIZE} bayt | Tip: ${TYPE_OUT}"
 
-          if [ "$OK" -ne 1 ]; then
-            echo "HATA: Geçerli bir imaj veya arşiv indirilemedi."
-            head -n 20 work/base_input || true
+          if [ "$SIZE" -lt 1048576 ] || echo "$TYPE_OUT" | grep -qiE "HTML|XML|ASCII text|UTF-8 Unicode text"; then
+            echo "HATA: İndirilen dosya imaj/arşiv değil (muhtemelen SourceForge HTML/bot engeli):"
+            head -n 15 work/base_input || true
             exit 1
           fi
 
           if echo "$TYPE_OUT" | grep -qi "7-zip"; then
             7z x -y -owork/extracted work/base_input
-            IMG_FOUND=$(find work/extracted -type f -name "*.img" | head -n 1)
+            IMG_FOUND=$(find work/extracted -type f \( -name "*.img" -o -name "*.raw" \) | head -n 1)
             [ -n "$IMG_FOUND" ] || { echo "Arşiv içinde .img bulunamadı"; exit 1; }
             mv "$IMG_FOUND" work/base.img
           elif echo "$TYPE_OUT" | grep -qi "XZ compressed"; then
@@ -90,7 +64,7 @@ jobs:
             xz -d -T0 work/base.img.xz
           elif echo "$TYPE_OUT" | grep -qi "Zip archive"; then
             unzip -o work/base_input -d work/extracted
-            IMG_FOUND=$(find work/extracted -type f -name "*.img" | head -n 1)
+            IMG_FOUND=$(find work/extracted -type f \( -name "*.img" -o -name "*.raw" \) | head -n 1)
             [ -n "$IMG_FOUND" ] || { echo "ZIP içinde .img bulunamadı"; exit 1; }
             mv "$IMG_FOUND" work/base.img
           else
