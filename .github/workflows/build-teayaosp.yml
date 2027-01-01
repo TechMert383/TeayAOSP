@@ -109,12 +109,12 @@ jobs:
           fi
 
           ls -lh work/base.img
-
+          
       - name: TeayAOSP yamalarını uygula
         run: |
-          chmod +x scripts/patch_gsi.sh
-          sudo ./scripts/patch_gsi.sh work/base.img "teay-project-OFFICIAL-a03s-BgN"
-
+          chmod +x .github/workflows/scripts/patch_gsi.sh
+          sudo .github/workflows/scripts/patch_gsi.sh work/base.img "teay-project-OFFICIAL-a03s-BgN"
+          
       - name: Resmi isimle sıkıştır
         run: |
           OUT_IMG="teay-project-OFFICIAL-a03s-BgN-with-vendor-product-system.img"
